@@ -1,0 +1,155 @@
+'use strict';
+const VERSION = 'test-1';
+const $ = (id) => document.getElementById(id);
+const NOMS = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+const resultat = { version: VERSION, navigateur: navigator.userAgent.replace(/^.*(Chrome\/\d+).*$/, '$1') };
+
+// --- Mémoire du navigateur (IndexedDB) ---
+const base = new Promise((ok, non) => {
+  const r = indexedDB.open('suivi-piano-test', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('cles');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => non(r.error);
+});
+async function lire(cle) {
+  const b = await base;
+  return new Promise((ok, non) => { const r = b.transaction('cles').objectStore('cles').get(cle); r.onsuccess = () => ok(r.result); r.onerror = () => non(r.error); });
+}
+async function ecrire(cle, v) {
+  const b = await base;
+  return new Promise((ok, non) => { const t = b.transaction('cles', 'readwrite'); t.objectStore('cles').put(v, cle); t.oncomplete = ok; t.onerror = () => non(t.error); });
+}
+
+function noter(cle, valeur) { resultat[cle] = valeur; afficher(); ecrire('resultat', resultat).catch(() => {}); }
+function afficher() { $('rapport').textContent = Object.entries(resultat).map(([k, v]) => k + ' : ' + v).join('\n'); }
+function reussi(section) { $(section).classList.add('ok'); }
+function dire(id, texte, probleme) { $(id).textContent = texte; $(id).classList.toggle('probleme', !!probleme); }
+
+// --- 1. Clavier MIDI ---
+const touches = {};
+for (let i = 0; i < 14; i++) {
+  const t = document.createElement('b');
+  touches[60 + 12 * Math.floor(i / 7) + [0, 2, 4, 5, 7, 9, 11][i % 7]] = t;
+  $('clavier').append(t);
+}
+for (let i = 0; i < 14; i++) {
+  if (![0, 1, 3, 4, 5].includes(i % 7)) continue;
+  const t = document.createElement('s');
+  t.style.left = (i + 1) * 100 / 14 + '%';
+  touches[61 + 12 * Math.floor(i / 7) + [0, 2, 4, 5, 7, 9, 11][i % 7]] = t;
+  $('clavier').append(t);
+}
+const LICK = [66, 67, 70, 74, 77, 81, 79, 77, 81, 82, 81, 79, 78, 76, 75, 73, 72];
+const X = [216.5, 265.6, 301.3, 336.9, 372.6, 417.2, 461.7, 506.3, 570, 614.6, 659.2, 703.8, 753.5, 798.1, 847.9, 897.7, 966];
+let pos = 0, octave = 0, fausses = 0, recues = 0;
+function curseur() { $('curseur').setAttribute('x', X[Math.min(pos, 16)] - 22); }
+
+function noteJouee(n) {
+  recues++;
+  if (recues === 1) { reussi('t-midi'); noter('clavier', 'notes reçues'); }
+  if (pos === 0 && (n - LICK[0]) % 12 === 0) octave = n - LICK[0];
+  const juste = n - octave === LICK[pos];
+  const touche = touches[n - octave];
+  if (touche) touche.className = juste || pos >= 17 ? 'joue' : 'faux';
+  if (pos >= 17) return;
+  if (juste) {
+    pos++;
+    dire('lick-etat', pos === 17 ? 'Lick reconnu, avec ' + fausses + (fausses > 1 ? ' fausses notes.' : ' fausse note.') : 'Juste. Note ' + pos + ' sur 17.');
+    if (pos === 17) noter('lick', 'reconnu, ' + fausses + ' fausse(s) note(s)');
+  } else {
+    fausses++;
+    dire('lick-etat', NOMS[n % 12] + ' au lieu de ' + NOMS[LICK[pos] % 12] + '. Reprends à la note en jaune.');
+  }
+  curseur();
+}
+function message(e) {
+  const [s, n, v] = e.data, type = s & 0xf0;
+  if (type === 0x90 && v > 0) noteJouee(n);
+  else if (type === 0x80 || (type === 0x90 && v === 0)) { const t = touches[n - octave]; if (t) t.className = ''; }
+}
+$('midi-btn').onclick = async () => {
+  if (!navigator.requestMIDIAccess) { dire('midi-etat', 'Ce navigateur ne lit pas les claviers. Ouvre cette page dans Chrome.', true); noter('clavier', 'MIDI absent'); return; }
+  try {
+    const acces = await navigator.requestMIDIAccess();
+    const brancher = () => {
+      const entrees = [...acces.inputs.values()];
+      entrees.forEach((p) => { p.onmidimessage = message; });
+      if (!entrees.length) { dire('midi-etat', 'Chrome est prêt, mais aucun clavier n\'est branché. Vérifie le câble USB et que le Nord est allumé.', true); return; }
+      const liste = entrees.map((p) => p.name).join(', ');
+      dire('midi-etat', 'Clavier trouvé : ' + liste);
+      noter('appareil', liste);
+      $('midi-btn').hidden = true; $('lick').hidden = false; curseur();
+    };
+    acces.onstatechange = brancher;
+    brancher();
+  } catch (e) {
+    dire('midi-etat', 'Chrome a refusé l\'accès au clavier. Clique sur l\'icône à gauche de l\'adresse et autorise les appareils MIDI.', true);
+    noter('clavier', 'refusé (' + e.name + ')');
+  }
+};
+
+// --- 2. Copie automatique dans un dossier ---
+async function copier(dossier) {
+  const texte = JSON.stringify({ format: 1, date: new Date().toISOString(), resultat }, null, 2);
+  const f = await dossier.getFileHandle('suivi-piano-test.json', { create: true });
+  const w = await f.createWritable();
+  await w.write(texte); await w.close();
+  if (await (await f.getFile()).text() !== texte) throw new Error('relecture différente');
+}
+$('sauve-btn').onclick = async () => {
+  if (!window.showDirectoryPicker) { dire('sauve-etat', 'Ce navigateur ne sait pas écrire dans un dossier. Ouvre cette page dans Chrome.', true); noter('sauvegarde', 'absente'); return; }
+  try {
+    let d = await lire('dossier');
+    if (!d || await d.requestPermission({ mode: 'readwrite' }) !== 'granted') d = await window.showDirectoryPicker({ mode: 'readwrite' });
+    await copier(d);
+    await ecrire('dossier', d);
+    reussi('t-sauve');
+    noter('sauvegarde', 'écrite et relue');
+    dire('sauve-etat', 'Fichier écrit et relu dans « ' + d.name + ' ». Recharge la page pour voir si la copie repart toute seule.');
+    $('sauve-btn').hidden = true;
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    dire('sauve-etat', 'La copie n\'a pas marché (' + e.name + '). Réessaie avec un autre dossier.', true);
+    noter('sauvegarde', 'échec (' + e.name + ')');
+  }
+};
+async function reprendreSauvegarde() {
+  const d = await lire('dossier');
+  if (!d) return;
+  if (await d.queryPermission({ mode: 'readwrite' }) === 'granted') {
+    await copier(d);
+    reussi('t-sauve'); noter('copie après rechargement', 'automatique');
+    dire('sauve-etat', 'Copie refaite toute seule dans « ' + d.name + ' ».');
+    $('sauve-btn').hidden = true;
+  } else {
+    noter('copie après rechargement', 'un clic nécessaire');
+    dire('sauve-etat', 'Chrome demande une confirmation après chaque ouverture. S\'il le propose, choisis « Autoriser à chaque visite ».');
+    $('sauve-btn').textContent = 'Reprendre la copie';
+  }
+}
+
+// --- 3. Sans internet ---
+async function enLigne() {
+  try { return (await fetch('ping.txt?' + Date.now(), { cache: 'no-store' })).ok; } catch (e) { return false; }
+}
+async function horsLigne() {
+  if (!('serviceWorker' in navigator)) { dire('hors-etat', 'Ce navigateur ne sait pas garder la page. Ouvre-la dans Chrome.', true); return; }
+  await navigator.serviceWorker.register('sw.js');
+  await navigator.serviceWorker.ready;
+  if (!await enLigne()) { reussi('t-hors'); noter('sans internet', 'fonctionne'); dire('hors-etat', 'La page s\'est ouverte sans internet.'); }
+  else if (resultat['sans internet']) { reussi('t-hors'); dire('hors-etat', 'Déjà vérifié : la page s\'ouvre sans internet.'); }
+  else dire('hors-etat', 'La page est gardée sur ton Mac. Coupe le wifi, recharge la page, puis regarde ici.');
+}
+
+$('copier').onclick = async () => {
+  try { await navigator.clipboard.writeText($('rapport').textContent); $('copier').textContent = 'Copié'; }
+  catch (e) { getSelection().selectAllChildren($('rapport')); }
+};
+
+(async () => {
+  Object.assign(resultat, await lire('resultat').catch(() => ({})), { version: VERSION });
+  afficher();
+  if (navigator.storage && navigator.storage.persist) noter('mémoire protégée', await navigator.storage.persist() ? 'oui' : 'non');
+  await reprendreSauvegarde().catch((e) => dire('sauve-etat', 'La copie n\'a pas pu reprendre (' + e.name + ').', true));
+  await horsLigne().catch((e) => dire('hors-etat', 'La page n\'a pas pu être gardée (' + e.name + ').', true));
+})();
