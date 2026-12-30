@@ -22,7 +22,8 @@
 <button id="midi-btn">Connecter mon clavier</button>
 <div id="lick" hidden>
 <p class="etat" id="lick-etat" aria-live="polite">Joue ton lick en Fa, à ton rythme. L'octave est libre.</p>
-<div class="partition"><svg viewBox="0 -20 1110 250" aria-hidden="true"><rect id="curseur" y="34" width="44" height="172"/></svg><img src="lick-fa.png" alt="Partition du lick 2-5-1 en Fa"></div>
+<div class="partition"><svg viewBox="0 -20 1110 250" aria-hidden="true"><g id="ratees"></g><rect id="curseur" y="34" width="44" height="172"/></svg><img src="lick-fa.png" alt="Partition du lick 2-5-1 en Fa"></div>
+<button id="rejouer" class="second">Recommencer le lick</button>
 </div>
 <div id="clavier" aria-hidden="true"></div>
 </section>
@@ -31,6 +32,7 @@
 <h2><i class="case"></i>2. La sauvegarde</h2>
 <p class="etat" id="sauve-etat" aria-live="polite">Crée un dossier « Suivi piano » dans tes Documents, puis choisis-le. L'application y écrira une copie de tes données.</p>
 <button id="sauve-btn">Choisir le dossier</button>
+<button id="changer-btn" class="second" hidden>Changer de dossier</button>
 </section>
 
 <section id="t-hors">

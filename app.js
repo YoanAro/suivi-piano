@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'test-2';
+const VERSION = 'test-3';
 const $ = (id) => document.getElementById(id);
 const NOMS = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
 const resultat = { version: VERSION, navigateur: navigator.userAgent.replace(/^.*(Chrome\/\d+).*$/, '$1') };
@@ -41,32 +41,46 @@ for (let i = 0; i < 14; i++) {
 }
 const LICK = [66, 67, 70, 74, 77, 81, 79, 77, 81, 82, 81, 79, 78, 76, 75, 73, 72];
 const X = [216.5, 265.6, 301.3, 336.9, 372.6, 417.2, 461.7, 506.3, 570, 614.6, 659.2, 703.8, 753.5, 798.1, 847.9, 897.7, 966];
-let pos = 0, octave = 0, fausses = 0, recues = 0;
-function curseur() { $('curseur').setAttribute('x', X[Math.min(pos, 16)] - 22); }
+let pos = 0, octave = 0, recues = 0, ratees = new Set();
+const pluriel = (n) => n + (n > 1 ? ' fausses notes' : ' fausse note');
+function dessiner() {
+  $('curseur').setAttribute('x', X[Math.min(pos, 16)] - 22);
+  $('curseur').style.display = pos < 17 ? '' : 'none';
+  $('ratees').replaceChildren(...[...ratees].map((i) => {
+    const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    r.setAttribute('x', X[i] - 22); r.setAttribute('y', 34); r.setAttribute('width', 44); r.setAttribute('height', 172);
+    return r;
+  }));
+}
+function recommencer() { pos = 0; ratees = new Set(); dire('lick-etat', 'Joue ton lick en Fa, à ton rythme. L\'octave est libre.'); dessiner(); }
 
+// Une fausse note compte pour la note attendue, et on passe à la suivante.
+// Deux cas à part, pour ne pas décaler toute la phrase :
+// la note qu'on vient de rater est rejouée (on l'ignore), ou une note a été sautée.
 function noteJouee(n) {
   recues++;
   if (recues === 1) { reussi('t-midi'); noter('clavier', 'notes reçues'); }
-  if (pos === 0 && (n - LICK[0]) % 12 === 0) octave = n - LICK[0];
-  const juste = n - octave === LICK[pos];
-  const touche = touches[n - octave];
-  if (touche) touche.className = juste || pos >= 17 ? 'joue' : 'faux';
-  if (pos >= 17) return;
-  if (juste) {
-    pos++;
-    dire('lick-etat', pos === 17 ? 'Lick reconnu, avec ' + fausses + (fausses > 1 ? ' fausses notes.' : ' fausse note.') : 'Juste. Note ' + pos + ' sur 17.');
-    if (pos === 17) noter('lick', 'reconnu, ' + fausses + ' fausse(s) note(s)');
-  } else {
-    fausses++;
-    dire('lick-etat', NOMS[n % 12] + ' au lieu de ' + NOMS[LICK[pos] % 12] + '. Reprends à la note en jaune.');
+  if (pos >= 17) { const t = touches[n - octave]; if (t) t.className = 'joue'; return; }
+  if (pos === 0) octave = Math.round((n - LICK[0]) / 12) * 12;
+  const m = n - octave, attendue = LICK[pos], touche = touches[m];
+  let juste = true;
+  if (m === attendue) { pos++; dire('lick-etat', 'Juste.'); }
+  else if (pos > 0 && ratees.has(pos - 1) && m === LICK[pos - 1]) dire('lick-etat', 'Correction ignorée, continue.');
+  else if (pos < 16 && m === LICK[pos + 1]) { ratees.add(pos); pos += 2; dire('lick-etat', NOMS[attendue % 12] + ' sauté, continue.'); }
+  else { juste = false; ratees.add(pos); pos++; dire('lick-etat', NOMS[n % 12] + ' au lieu de ' + NOMS[attendue % 12] + ', continue.'); }
+  if (touche) touche.className = juste ? 'joue' : 'faux';
+  if (pos >= 17) {
+    dire('lick-etat', ratees.size ? 'Terminé : ' + pluriel(ratees.size) + ', en rouge sur la partition.' : 'Terminé, sans erreur.');
+    noter('lick', 'terminé, ' + ratees.size + ' fausse(s) note(s)');
   }
-  curseur();
+  dessiner();
 }
 function message(e) {
   const [s, n, v] = e.data, type = s & 0xf0;
   if (type === 0x90 && v > 0) noteJouee(n);
   else if (type === 0x80 || (type === 0x90 && v === 0)) { const t = touches[n - octave]; if (t) t.className = ''; }
 }
+$('rejouer').onclick = recommencer;
 $('midi-btn').onclick = async () => {
   if (!navigator.requestMIDIAccess) { dire('midi-etat', 'Ce navigateur ne lit pas les claviers. Ouvre cette page dans Chrome.', true); noter('clavier', 'MIDI absent'); return; }
   try {
@@ -78,7 +92,7 @@ $('midi-btn').onclick = async () => {
       const liste = entrees.map((p) => p.name).join(', ');
       dire('midi-etat', 'Clavier trouvé : ' + liste);
       noter('appareil', liste);
-      $('midi-btn').hidden = true; $('lick').hidden = false; curseur();
+      $('midi-btn').hidden = true; $('lick').hidden = false; dessiner();
     };
     acces.onstatechange = brancher;
     brancher();
@@ -96,26 +110,30 @@ async function copier(dossier) {
   await w.write(texte); await w.close();
   if (await (await f.getFile()).text() !== texte) throw new Error('relecture différente');
 }
-$('sauve-btn').onclick = async () => {
+async function sauver(nouveau) {
   if (!window.showDirectoryPicker) { dire('sauve-etat', 'Ce navigateur ne sait pas écrire dans un dossier. Ouvre cette page dans Chrome.', true); noter('sauvegarde', 'absente'); return; }
   try {
-    let d = await lire('dossier');
+    let d = nouveau ? null : await lire('dossier');
     if (!d || await d.requestPermission({ mode: 'readwrite' }) !== 'granted') d = await window.showDirectoryPicker({ mode: 'readwrite' });
     await copier(d);
     await ecrire('dossier', d);
     reussi('t-sauve');
     noter('sauvegarde', 'écrite et relue');
+    noter('dossier', d.name);
     dire('sauve-etat', 'Fichier écrit et relu dans « ' + d.name + ' ». Recharge la page pour voir si la copie repart toute seule.');
-    $('sauve-btn').hidden = true;
+    $('sauve-btn').hidden = true; $('changer-btn').hidden = false;
   } catch (e) {
     if (e.name === 'AbortError') return;
     dire('sauve-etat', 'La copie n\'a pas marché (' + e.name + '). Réessaie avec un autre dossier.', true);
     noter('sauvegarde', 'échec (' + e.name + ')');
   }
-};
+}
+$('sauve-btn').onclick = () => sauver(false);
+$('changer-btn').onclick = () => sauver(true);
 async function reprendreSauvegarde() {
   const d = await lire('dossier');
   if (!d) return;
+  $('changer-btn').hidden = false; noter('dossier', d.name);
   if (await d.queryPermission({ mode: 'readwrite' }) === 'granted') {
     await copier(d);
     reussi('t-sauve'); noter('copie après rechargement', 'automatique');
