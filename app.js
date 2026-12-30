@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'test-1';
+const VERSION = 'test-2';
 const $ = (id) => document.getElementById(id);
 const NOMS = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
 const resultat = { version: VERSION, navigateur: navigator.userAgent.replace(/^.*(Chrome\/\d+).*$/, '$1') };
@@ -132,13 +132,29 @@ async function reprendreSauvegarde() {
 async function enLigne() {
   try { return (await fetch('ping.txt?' + Date.now(), { cache: 'no-store' })).ok; } catch (e) { return false; }
 }
-async function horsLigne() {
-  if (!('serviceWorker' in navigator)) { dire('hors-etat', 'Ce navigateur ne sait pas garder la page. Ouvre-la dans Chrome.', true); return; }
-  await navigator.serviceWorker.register('sw.js');
-  await navigator.serviceWorker.ready;
-  if (!await enLigne()) { reussi('t-hors'); noter('sans internet', 'fonctionne'); dire('hors-etat', 'La page s\'est ouverte sans internet.'); }
-  else if (resultat['sans internet']) { reussi('t-hors'); dire('hors-etat', 'Déjà vérifié : la page s\'ouvre sans internet.'); }
-  else dire('hors-etat', 'La page est gardée sur ton Mac. Coupe le wifi, recharge la page, puis regarde ici.');
+const attendre = (promesse, ms) => Promise.race([promesse, new Promise((_, non) => setTimeout(() => non(new Error('trop long')), ms))]);
+async function garderLaPage() {
+  if (!('serviceWorker' in navigator)) throw new Error('fonction absente');
+  const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  const sw = r.installing || r.waiting || r.active;
+  await attendre(new Promise((ok, non) => {
+    const voir = () => { if (sw.state === 'activated') ok(); else if (sw.state === 'redundant') non(new Error('installation refusée')); };
+    sw.addEventListener('statechange', voir); voir();
+  }), 60000);
+  const cle = (await caches.keys()).find((k) => k.startsWith('suivi-piano'));
+  return cle ? (await (await caches.open(cle)).keys()).length : 0;
+}
+async function horsLigne(garde) {
+  if (!await enLigne()) { reussi('t-hors'); noter('sans internet', 'fonctionne'); dire('hors-etat', 'Réussi : la page s\'est ouverte sans internet.'); return; }
+  try {
+    const n = await garde;
+    noter('fichiers gardés', n);
+    if (resultat['sans internet']) { reussi('t-hors'); dire('hors-etat', 'Déjà réussi : la page s\'ouvre sans internet.'); }
+    else dire('hors-etat', 'PRÊT. Coupe le wifi, puis recharge avec Cmd + R. N\'utilise pas Cmd + Maj + R : ce raccourci ignore la copie gardée.');
+  } catch (e) {
+    noter('fichiers gardés', 'échec (' + e.message + ')');
+    dire('hors-etat', 'PAS PRÊT, ne coupe pas le wifi : Chrome n\'a pas gardé la page (' + e.message + '). Copie le résultat et envoie-le-moi.', true);
+  }
 }
 
 $('copier').onclick = async () => {
@@ -147,9 +163,11 @@ $('copier').onclick = async () => {
 };
 
 (async () => {
+  const garde = garderLaPage();
+  garde.catch(() => {});
   Object.assign(resultat, await lire('resultat').catch(() => ({})), { version: VERSION });
   afficher();
   if (navigator.storage && navigator.storage.persist) noter('mémoire protégée', await navigator.storage.persist() ? 'oui' : 'non');
   await reprendreSauvegarde().catch((e) => dire('sauve-etat', 'La copie n\'a pas pu reprendre (' + e.name + ').', true));
-  await horsLigne().catch((e) => dire('hors-etat', 'La page n\'a pas pu être gardée (' + e.name + ').', true));
+  await horsLigne(garde);
 })();
