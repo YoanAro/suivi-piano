@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = 'test-3';
+const VERSION = 'test-4';
 const $ = (id) => document.getElementById(id);
 const NOMS = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
 const resultat = { version: VERSION, navigateur: navigator.userAgent.replace(/^.*(Chrome\/\d+).*$/, '$1') };
@@ -52,7 +52,7 @@ function dessiner() {
     return r;
   }));
 }
-function recommencer() { pos = 0; ratees = new Set(); dire('lick-etat', 'Joue ton lick en Fa, à ton rythme. L\'octave est libre.'); dessiner(); }
+function recommencer() { pos = 0; appliquerMiseAJour(); ratees = new Set(); dire('lick-etat', 'Joue ton lick en Fa, à ton rythme. L\'octave est libre.'); dessiner(); }
 
 // Une fausse note compte pour la note attendue, et on passe à la suivante.
 // Deux cas à part, pour ne pas décaler toute la phrase :
@@ -150,10 +150,18 @@ async function reprendreSauvegarde() {
 async function enLigne() {
   try { return (await fetch('ping.txt?' + Date.now(), { cache: 'no-store' })).ok; } catch (e) { return false; }
 }
+// Une nouvelle version s'installe en arrière-plan : on recharge dès qu'elle est prête,
+// sauf si un lick est en cours (on attend alors la fin).
+let miseAJour = false;
+function appliquerMiseAJour() { if (miseAJour && (pos === 0 || pos >= 17)) location.reload(); }
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => { miseAJour = true; appliquerMiseAJour(); });
+}
 const attendre = (promesse, ms) => Promise.race([promesse, new Promise((_, non) => setTimeout(() => non(new Error('trop long')), ms))]);
 async function garderLaPage() {
   if (!('serviceWorker' in navigator)) throw new Error('fonction absente');
   const r = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); });
   const sw = r.installing || r.waiting || r.active;
   await attendre(new Promise((ok, non) => {
     const voir = () => { if (sw.state === 'activated') ok(); else if (sw.state === 'redundant') non(new Error('installation refusée')); };
@@ -180,6 +188,7 @@ $('copier').onclick = async () => {
   catch (e) { getSelection().selectAllChildren($('rapport')); }
 };
 
+$('version').textContent = 'Version ' + VERSION;
 (async () => {
   const garde = garderLaPage();
   garde.catch(() => {});

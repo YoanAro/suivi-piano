@@ -1,5 +1,5 @@
 // Garde l'application sur l'ordinateur. Changer CACHE à chaque nouvelle version.
-const CACHE = 'suivi-piano-test-3';
+const CACHE = 'suivi-piano-test-4';
 const FICHIERS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icone.svg', 'lick-fa.png',
   'polices/barlow-condensed-latin-600-normal.woff2', 'polices/barlow-condensed-latin-900-normal.woff2'];
 self.addEventListener('install', (e) => e.waitUntil(
