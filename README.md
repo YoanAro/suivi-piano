@@ -18,4 +18,4 @@ Site : https://yoanaro.github.io/suivi-piano/ (Chrome)
 | `js/donnees.js` | Enregistre, sauvegarde, restaure |
 | `js/pages/` | Les écrans |
 
-Licences des composants : Verovio 6.5.0 (LGPL-3.0, source : https://github.com/rism-digital/verovio), Barlow Condensed (SIL OFL, voir `polices/LICENCE.txt`).
+Licences des composants : Verovio 6.5.0 (LGPL-3.0, voir `verovio/COPYING.LESSER`, source : https://github.com/rism-digital/verovio), Barlow Condensed (SIL OFL, voir `polices/LICENCE.txt`).
