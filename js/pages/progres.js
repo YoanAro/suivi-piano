@@ -10,8 +10,8 @@ function roue(ex, et, surTon) {
   const pt = (r, a) => (r * Math.sin(a)).toFixed(1) + ' ' + (-r * Math.cos(a)).toFixed(1);
   const part = (r0, r1, a, b) => `M${pt(r0, a)} L${pt(r1, a)} A${r1} ${r1} 0 0 1 ${pt(r1, b)} L${pt(r0, b)} A${r0} ${r0} 0 0 0 ${pt(r0, a)} Z`;
   et.tons.forEach((t, i) => {
-    const m = i * Math.PI / 6, a = m - Math.PI / 12 + 0.018, b = m + Math.PI / 12 - 0.018, v = avance(ex, t);
-    const lien = s('a', { href: '#entrainement/' + ex.id + '/' + t.q, 'aria-label': nomTon(t.q, ex.mode) + ' : ' + (t.valide ? 'validé' : t.essais ? t.tempo + ' bpm' : 'pas commencé') });
+    const m = i * Math.PI / 6, a = m - Math.PI / 12 + 0.018, b = m + Math.PI / 12 - 0.018, v = avance(et, t);
+    const lien = s('g', { role: 'img', 'aria-label': nomTon(t.q, ex.mode) + ' : ' + (t.valide ? 'validé' : t.essais ? t.tempo + ' bpm' : 'pas commencé') });
     lien.append(s('path', { d: part(115, 272, a, b), class: 'fond' }));
     if (v) lien.append(s('path', { d: part(115, 115 + 157 * v, a, b), class: t.valide ? 'valide' : 'encours' }));
     lien.append(s('text', { x: 303 * Math.sin(m), y: -303 * Math.cos(m), 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'ton' }, nomTonCourt(t.q, ex.mode)));
@@ -36,7 +36,7 @@ export function afficher(el, [id]) {
     el.append(h('div', { classe: 'deux' }, roue(e, et), h('div', {}, h('h2', {}, e.nom), h('ol', { classe: 'niveaux' }, NIVEAUX.slice(1).map((n, i) => h('li', { classe: i < et.niveau ? 'fait' : '' }, h('i', { classe: 'case' }), n))),
       et.valide && !et.place && D.morceaux.length ? h('div', { classe: 'champ' }, h('label', { for: 'place-m' }, 'Dans quel morceau l\'as-tu placé ?'), h('div', { classe: 'rangee' }, sel, bouton('Je l\'ai placé', async () => { await noter({ type: 'place', sur: e.id, morceau: sel.value }); el.replaceChildren(); afficher(el, [e.id]); }, 'principal petit'))) : '',
       et.place ? h('p', {}, 'Placé dans ' + (D.morceaux.find((m) => m.id === et.place)?.nom || 'un morceau') + '.') : '',
-      h('p', {}, et.essais ? pluriel(et.essais, 'essai', 'essais') + ', ' + duree(Math.max(60, et.secondes)) + '.' : 'Pas encore travaillé.'), h('p', {}, 'Clique sur une tonalité pour la travailler.'))));
+      h('p', {}, et.essais ? pluriel(et.essais, 'essai', 'essais') + ', ' + duree(Math.max(60, et.secondes)) + '.' : 'Pas encore travaillé.'), et.valide ? '' : h('p', {}, h('a', { href: '#entrainement/' + e.id }, 'Travailler cet exercice')))));
     if (l.length > 1) el.append(h('h2', {}, 'Tous les exercices'), h('ul', { classe: 'liste' }, l.map((x) => h('li', { classe: x === choisi ? 'choisi' : '' }, h('div', { classe: 'nom' }, h('a', { href: '#progres/' + x.e.id }, x.e.nom), h('span', {}, NIVEAUX[x.et.niveau])), carres(x.et.niveau, 5, 'Niveau ' + x.et.niveau + ' sur 5')))));
   }
   el.append(h('h2', {}, 'Ton travail'), h('p', {}, total ? 'Cette semaine : ' + duree(semaine) + '. Depuis le début : ' + duree(total) + '.' : 'Le calendrier se remplira dès ta première séance.'), cal);

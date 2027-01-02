@@ -114,9 +114,7 @@ small { color: var(--doux); font-size: 19px; }
 .deux h2 { margin-top: 0; font-size: 48px; }
 .deux p { margin-top: 14px; }
 .roue { width: 100%; }
-.roue a { cursor: pointer; }
 .roue .fond { fill: var(--creux); }
-.roue a:hover .fond { fill: var(--trait); }
 .roue .encours { fill: var(--juste); }
 .roue .valide { fill: var(--vif); }
 .roue text { fill: var(--encre); font-weight: 900; }

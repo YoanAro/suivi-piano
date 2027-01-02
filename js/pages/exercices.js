@@ -61,7 +61,6 @@ function formulaire(el, ex, avis) {
   let q = ex.armure;
   const c = (cle, texte, entree, aide) => { f[cle] = entree; entree.id = 'c-' + cle; return h('div', { classe: 'champ' }, h('label', { for: entree.id }, texte), entree, aide && h('small', {}, aide)); };
   const case_ = (cle, texte, aide) => { f[cle] = h('input', { type: 'checkbox', checked: !!ex[cle] }); return h('label', { classe: 'case-a-cocher' }, f[cle], h('span', {}, texte, aide && h('small', {}, aide))); };
-  const nombre = (cle) => h('input', { type: 'number', min: '30', max: '300', value: String(ex[cle]) });
   const sel = (l, v, p = {}) => h('select', p, l.map(([a, b]) => h('option', { value: String(a), selected: String(a) === String(v) }, b)));
   const apercu = h('div', { classe: 'panneau partition' }), choix = h('div', { classe: 'tons', role: 'group', 'aria-label': 'Voir dans une autre tonalité' });
   const tons = () => (f.mode ? f.mode.value : ex.mode);
@@ -74,11 +73,9 @@ function formulaire(el, ex, avis) {
   }
   const optionsTon = () => cycle(0).sort((a, b) => a - b).map((k) => [k, nomTon(k, tons())]);
   const erreur = h('p', { classe: 'avis', role: 'alert' });
-  const lire = () => ({ ...ex, nom: f.nom.value.trim(), style: f.style.value, armure: origine(), mode: f.mode.value, depart: Math.round(+f.depart.value), vise: Math.round(+f.vise.value), swing: f.swing.checked, libre: f.libre.checked, lien: f.lien.value.trim() });
+  const lire = () => ({ ...ex, nom: f.nom.value.trim(), style: f.style.value, armure: origine(), mode: f.mode.value, swing: f.swing.checked, libre: f.libre.checked, lien: f.lien.value.trim() });
   const verifier = (o) => {
     if (!o.nom) return ['Donne un nom à ton exercice.', f.nom];
-    if (!(o.depart >= 30 && o.depart <= 300)) return ['Le tempo de départ doit être entre 30 et 300.', f.depart];
-    if (!(o.vise >= o.depart && o.vise <= 300)) return ['Le tempo visé doit être au moins égal au tempo de départ.', f.vise];
     if (o.lien && !/^https?:\/\//i.test(o.lien)) return ['Le lien doit commencer par https://', f.lien];
     return null;
   };
@@ -93,7 +90,6 @@ function formulaire(el, ex, avis) {
   el.replaceChildren(h('h1', {}, neuf ? 'Nouvel exercice' : 'Modifier'), avis.length ? h('div', { classe: 'avis' }, avis.map((a) => h('p', {}, a))) : '', choix, apercu,
     h('form', { onsubmit: (e) => { e.preventDefault(); garder(place); } },
       c('nom', 'Nom', h('input', { type: 'text', value: ex.nom, maxlength: '80' })), c('style', 'Style', sel(STYLES.map((s) => [s, s]), ex.style)),
-      c('depart', 'Tempo de départ', nombre('depart'), 'Assez lent pour jouer proprement.'), c('vise', 'Tempo visé', nombre('vise')),
       c('armure', 'Tonalité du fichier', sel(optionsTon(), ex.armure, { disabled: fige, onchange: () => { q = origine(); voir(); } }), fige ? 'Fixée depuis ton premier essai.' : 'Lue dans l\'armure. Corrige-la si besoin.'),
       c('mode', 'Mode', sel([['majeur', 'Majeur'], ['mineur', 'Mineur']], ex.mode, { onchange: () => { const v = f.armure.value; f.armure.replaceChildren(...optionsTon().map(([a, b]) => h('option', { value: String(a), selected: String(a) === v }, b))); voir(); } })),
       c('lien', 'Lien vers la source', h('input', { type: 'url', value: ex.lien, placeholder: 'https://' }), 'Vidéo ou page où tu l\'as trouvé. Facultatif.'),
