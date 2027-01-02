@@ -1,17 +1,17 @@
-import {etat,choisirTon,avance,composerSeance,etatMorceau} from '../js/progres.js';
+import {etat,choisirTon,tempos,avance,composerSeance,etatMorceau} from '../js/progres.js';
 import {Ecoute} from '../js/jeu.js';
 import * as M from '../js/musique.js';
 import a from 'node:assert';
 const ex={id:'x',armure:0,depart:72,vise:80,ouvert:true}; let t=1e12,J=[]; const E=(ok,ton=0,tempo=72)=>J.push({t:t+=1000,type:'essai',ton,tempo,ok});
 a.equal(etat(ex,J).niveau,0); E(true);a.equal(etat(ex,J).niveau,1);E(true);E(false);a.equal(etat(ex,J).tons[0].serie,0);
-for(let i=0;i<3;i++)E(true); let s=etat(ex,J);a.equal(s.niveau,2);a.equal(s.tons[0].tempo,76);a.equal(s.tons[0].serie,0);a.equal(choisirTon(s).q,0);
-E(true,0,72);a.equal(etat(ex,J).tons[0].tempo,76); // ancien 4e essai réussi : sans effet
-for(const b of [76,80])for(let i=0;i<3;i++)E(true,0,b);
-s=etat(ex,J);a.equal(s.niveau,3);a(s.tons[0].valide);a.equal(choisirTon(s).q,-1);a.equal(s.tons[1].tempo,72);
-// réglages : changer le départ relance la tonalité en cours, garde les validées ; changer le visé garde le tempo atteint
-const P=(depart,vise)=>J.push({t:++t,type:'parcours',depart,vise,affichage:{}});
-for(let i=0;i<3;i++)E(true,-1,72); P(72,80);a.equal(etat(ex,J).tons[1].tempo,72);for(let i=0;i<3;i++)E(true,-1,72);P(72,90);s=etat(ex,J);a.equal(s.tons[1].tempo,76);a(s.tons[0].valide);P(60,80);a.equal(etat(ex,J).tons[1].tempo,60);
-for(const q of M.cycle(0).slice(1))for(let v=60;v<=80;v+=4)for(let i=0;i<3;i++)E(true,q,v); s=etat(ex,J);a.equal(s.niveau,4);a(s.aRevoir>t);a(avance(s,s.tons[3])===1);
+a.deepEqual(tempos(72,100,4),[72,81,91,100]);a.deepEqual(tempos(72,100,2),[72,100]);a.deepEqual(tempos(90,90,5),[90]);a.deepEqual(tempos(90,92,12),[90,91,92]);
+const P=(depart,vise,paliers)=>J.push({t:++t,type:'parcours',depart,vise,paliers,affichage:{}}), trois=(q,v)=>{for(let i=0;i<3;i++)E(true,q,v)}, C=M.cycle(0);
+P(72,80);a(!etat(ex,J).lance); P(72,80,3); trois(0,72); let s=etat(ex,J);a(s.lance);a.equal(s.niveau,2);a.deepEqual(s.paliers,[72,76,80]);a.equal(s.palier,0);a.equal(choisirTon(s).q,-1);a.equal(choisirTon(s).tempo,72);
+E(true,0,72);a.equal(etat(ex,J).tons[0].meilleur,72);a.equal(choisirTon(etat(ex,J)).q,-1);
+for(const q of C.slice(1))trois(q,72); s=etat(ex,J);a.equal(s.palier,1);a.equal(choisirTon(s).q,0);a.equal(choisirTon(s).tempo,76);
+E(true,0,76);a.equal(etat(ex,J).tons[0].serie,1);P(72,80,5);s=etat(ex,J);a.equal(s.palier,1);a.equal(choisirTon(s).tempo,74);a.equal(s.tons[0].serie,0);P(72,80,3);
+for(const q of C)trois(q,76); trois(0,80); s=etat(ex,J);a.equal(s.niveau,3);a.equal(s.nbValides,1);a(!s.valide);
+for(const q of C.slice(1))trois(q,80); s=etat(ex,J);a.equal(s.niveau,4);a(s.aRevoir>t);a(avance(s,s.tons[3])===1);
 J.push({t:++t,type:'place',morceau:'m'});a.equal(etat(ex,J).niveau,5);
 a.deepEqual(M.cycle(-1).map(q=>M.nomTon(q)).join(' '),'Fa Si♭ Mi♭ La♭ Ré♭ Sol♭ Si Mi La Ré Sol Do');
 a.equal(M.nomTon(0,'mineur'),'La mineur');

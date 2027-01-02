@@ -1,6 +1,6 @@
 import { h, bouton, carres, duree, jours, pluriel } from '../dom.js';
 import { D, noter, regler, journalDe } from '../donnees.js';
-import { etat, etatMorceau, choisirTon, composerSeance, SERIE } from '../progres.js';
+import { etat, etatMorceau, choisirTon, tempos, composerSeance, SERIE } from '../progres.js';
 import { decalage, nomTon, nomTonCourt, nomTpc, nomMidi, accordTexte } from '../musique.js';
 import { attendues, dessiner } from '../partition.js';
 import { Clavier } from '../clavier.js';
@@ -63,12 +63,12 @@ function voirMorceau(m0) {
 
 // --- Exercice ---
 // On règle tout avant (tempos, affichage), on lance, puis l'application guide :
-// SERIE réussites, tempo suivant, jusqu'au tempo visé, puis tonalité suivante, jusqu'à la douzième.
+// SERIE réussites, tonalité suivante, jusqu'à la douzième, puis palier de tempo suivant, jusqu'au tempo visé.
 function voirExercice(ex, genre) {
   arreter();
   const et = etat(ex, journalDe(ex.id)), r = D.reglages, rev = genre === 'revision';
   const a = et.affichage || { partition: r.partition, accords: r.accords, clavier: r.clavier };
-  V = { ex, genre, phase: 'repos', essai: null, bandes: [], regle: !et.lance && !rev, aff: { ...a }, depart: et.depart, vise: et.vise };
+  V = { ex, genre, phase: 'repos', essai: null, bandes: [], regle: !et.lance && !rev, aff: { ...a }, depart: et.depart, vise: et.vise, paliers: et.nb };
   const e = V.el = {
     grand: h('h1', { 'aria-live': 'polite' }), petit: h('p', { classe: 'consigne' }), serie: h('div'), actions: h('div', { classe: 'rangee' }),
     panneau: h('div', { classe: 'panneau' }), clavier: h('div'), outils: h('div', { classe: 'outils' }), arret: bouton('Arrêter', () => { arreter(); peindre(); }, 'second petit'),
@@ -128,16 +128,25 @@ function suivre() {
   if (r && (r.haut < p.scrollTop || r.haut + r.h > p.scrollTop + p.clientHeight)) p.scrollTop = Math.max(0, r.haut - 20);
 }
 const changerAffichage = (o) => { V.aff = { ...V.aff, ...o }; dessinerPanneau(); peindre(); };
-// Le tempo visé ne passe jamais sous le tempo de départ.
-function changerTempo(cle, v) {
-  v = Math.min(300, Math.max(30, Math.round(v) || V[cle])); V[cle] = v;
-  if (cle === 'depart') V.vise = Math.max(V.vise, v); else V.depart = Math.min(V.depart, v);
-  peindre();
+// Les champs sont mis à jour sur place : un clic en cours sur un bouton n'est jamais perdu.
+function changerReglage(cle, v) {
+  if (V.ecoute) { arreter(); peindre(); }
+  const [min, max] = cle === 'paliers' ? [2, 12] : [30, 300];
+  V[cle] = Math.min(max, Math.max(min, Math.round(v) || V[cle]));
+  if (cle === 'depart') V.vise = Math.max(V.vise, V.depart); // le tempo visé ne passe jamais sous le départ
+  if (cle === 'vise') V.depart = Math.min(V.depart, V.vise);
+  for (const k in V.champs) V.champs[k].value = V[k];
+  V.el.petit.textContent = resumeReglages();
 }
-const reglageTempo = (cle, texte) => h('div', { classe: 'tempo', role: 'group', 'aria-label': texte }, h('span', {}, texte),
-  bouton('−', () => changerTempo(cle, V[cle] - 1), 'petit', { 'aria-label': 'Moins' }),
-  h('input', { type: 'number', min: '30', max: '300', value: String(V[cle]), 'aria-label': texte + ' en bpm', onchange: (e) => changerTempo(cle, +e.target.value) }),
-  bouton('+', () => changerTempo(cle, V[cle] + 1), 'petit', { 'aria-label': 'Plus' }));
+function resumeReglages() {
+  const l = tempos(V.depart, V.vise, V.paliers);
+  return l.length === 1 ? 'Un seul tempo : ' + l[0] + ' bpm, dans les 12 tonalités.' : 'Les 12 tonalités à ' + l.slice(0, -1).join(', ') + ' puis ' + l[l.length - 1] + ' bpm.';
+}
+const reglage = (cle, texte, unite) => h('div', { classe: 'tempo', role: 'group', 'aria-label': texte }, h('span', {}, texte),
+  bouton('−', () => changerReglage(cle, V[cle] - 1), 'petit', { 'aria-label': 'Moins' }),
+  V.champs[cle] = h('input', { type: 'number', min: cle === 'paliers' ? '2' : '30', max: cle === 'paliers' ? '12' : '300', value: String(V[cle]), 'aria-label': texte + unite, onchange: (e) => changerReglage(cle, +e.target.value) }),
+  bouton('+', () => changerReglage(cle, V[cle] + 1), 'petit', { 'aria-label': 'Plus' }),
+  cle !== 'paliers' && bouton(V.ecoute === cle ? 'Couper' : 'Écouter', () => ecouter(cle), 'lien', { 'aria-label': (V.ecoute === cle ? 'Couper' : 'Écouter') + ' au tempo ' + (cle === 'depart' ? 'de départ' : 'visé') }));
 
 // Met à jour textes et boutons selon la phase, sans redessiner la partition.
 function peindre() {
@@ -147,30 +156,33 @@ function peindre() {
   document.body.classList.toggle('en-jeu', enJeu);
   el.haut.textContent = enJeu || phase === 'gagne' ? titre : { revision: 'Révision', exercice: 'Exercice', choisi: 'Exercice choisi' }[V.genre];
   el.arret.hidden = !enJeu;
-  const b = V.bilan, parcours = 'Tonalité ' + (t.i + 1) + ' sur 12, tempo visé ' + et.vise;
-  let grand = titre, petit = rev ? main + ', à ' + et.vise + ' bpm. Une fois sans erreur suffit.' : regle ? main + '. Choisis tes réglages, puis laisse-toi guider.' : main + '. Tu reprends à ' + t.tempo + ' bpm.';
-  if (phase === 'decompte') { grand = String(V.compte || 1); petit = 'Prépare-toi, ' + V.tempo + ' bpm'; }
+  const b = V.bilan, parcours = 'Palier ' + (et.palier + 1) + ' sur ' + et.paliers.length + ', tonalité ' + (t.i + 1) + ' sur 12';
+  let grand = titre, petit = rev ? main + ', à ' + et.vise + ' bpm. Une fois sans erreur suffit.' : regle ? resumeReglages() : main + ', ' + t.tempo + ' bpm. ' + parcours + '.';
+  if (phase === 'decompte') { grand = String(V.compte || 1); petit = V.message || main + ', ' + V.tempo + ' bpm'; }
   if (phase === 'joue') { grand = V.tempo + ' bpm'; petit = rev ? main : parcours; }
   if (phase === 'juger') { grand = 'Alors ?'; petit = 'Ton clavier n\'est pas branché : à toi de juger.'; }
   if (phase === 'resultat') { const reste = SERIE - t.serie; grand = b.ok ? 'Juste' : b.manquees.length + b.enTrop.length === 0 ? 'Raté' : titreFaute(b); petit = b.ok ? (reste === 1 ? 'Encore une fois' : 'Encore ' + reste + ' fois de suite') + rythme(b) : (detailFaute(b) + ' On recommence.').trim(); }
-  if (phase === 'tempo') { grand = 'On passe à ' + t.tempo; petit = V.tempo + ' bpm réussi.'; }
-  if (phase === 'ton') { grand = 'Maintenant en ' + nomTon(V.q, ex.mode); petit = nomTonCourt(V.avant, ex.mode) + ' validé. Plus que ' + pluriel(12 - et.nbValides, 'tonalité', 'tonalités') + '.'; }
+  if (phase === 'palier') { grand = 'On passe à ' + t.tempo + ' bpm'; petit = 'Les 12 tonalités sont réussies à ' + V.tempo + ' bpm.'; }
+  if (phase === 'ton') { grand = 'Maintenant en ' + nomTon(V.q, ex.mode); petit = nomTonCourt(V.avant, ex.mode) + ' réussi à ' + V.tempo + ' bpm.'; }
   if (phase === 'gagne') { grand = rev ? 'Révision réussie' : 'Les 12 tonalités !'; petit = rev ? 'Toujours en place.' : 'Exercice validé. Il ne reste qu\'à le placer dans un vrai morceau.'; }
+  // Le dernier résultat reste lisible pendant le décompte suivant.
+  if (phase === 'resultat') V.message = grand + '. ' + petit; else if (phase === 'ton' || phase === 'palier') V.message = petit; else if (phase === 'repos') V.message = '';
   el.grand.textContent = grand; el.grand.className = phase === 'decompte' ? 'compte' : grand.length > 26 ? 'long' : ''; el.petit.textContent = petit;
-  const pleins = phase === 'gagne' || phase === 'tempo' ? SERIE : regle ? 0 : t.serie;
+  const pleins = phase === 'gagne' ? SERIE : regle ? 0 : t.serie;
   el.serie.replaceChildren(rev ? '' : carres(pleins, SERIE, pleins + ' réussites de suite sur ' + SERIE));
   const a = [];
   if (phase === 'repos') a.push(midi.etat === 'a-connecter' ? bouton('Connecter mon clavier', async () => { await connecter(); peindre(); }, 'second') : null, bouton(rev ? 'Jouer' : regle && !et.lance ? 'Commencer' : 'Continuer', demarrer, 'principal'));
   if (phase === 'juger') a.push(bouton('Raté', () => juger(false), 'second'), bouton('Réussi', () => juger(true), 'principal'));
   if (phase === 'gagne') a.push(rev ? '' : bouton('Placer dans un morceau', () => { location.hash = 'progres/' + ex.id; }, 'second'), bouton('Passer à la suite', suite, 'principal'));
   el.actions.replaceChildren(...a.filter(Boolean));
+  V.champs = {};
   el.outils.replaceChildren(...(phase !== 'repos' ? [] : [
-    regle && reglageTempo('depart', 'Départ'), regle && reglageTempo('vise', 'Visé'),
+    regle && reglage('depart', 'Départ', ' en bpm'), regle && reglage('vise', 'Visé', ' en bpm'), regle && reglage('paliers', 'Paliers', ''),
     regle && h('div', { classe: 'affichage', role: 'group', 'aria-label': 'Affichage' },
       bascule('Partition', aff.partition, () => changerAffichage(aff.partition ? { partition: false } : { partition: true, accords: true })),
       bascule('Accords', aff.accords || aff.partition, () => changerAffichage(aff.accords || aff.partition ? { accords: false, partition: false } : { accords: true })),
       bascule('Clavier', aff.clavier, () => changerAffichage({ clavier: !aff.clavier }))),
-    bouton(V.ecoute ? 'Couper' : 'Écouter', ecouter, 'lien'),
+    !regle && bouton(V.ecoute ? 'Couper' : 'Écouter', () => ecouter('tempo'), 'lien'),
     !regle && !rev && bouton('Changer les réglages', () => { arreter(); V.regle = true; peindre(); }, 'lien'),
     ex.lien && h('a', { href: ex.lien, target: '_blank', rel: 'noopener' }, 'Source'),
     bouton('Passer à la suite', suite, 'lien'),
@@ -200,10 +212,13 @@ async function demarrer() {
   const moi = V; arreter(); audio(); document.activeElement?.blur?.();
   if (V.regle) { // les réglages sont figés au lancement
     V.regle = false;
-    const { ex, depart, vise, aff } = V, et = etat(ex, journalDe(ex.id));
-    if (!et.lance || et.depart !== depart || et.vise !== vise || JSON.stringify(et.affichage) !== JSON.stringify(aff)) { await noter({ type: 'parcours', sur: ex.id, depart, vise, affichage: aff }); await regler(aff); }
+    const { ex, depart, vise, paliers, aff } = V, et = etat(ex, journalDe(ex.id));
+    if (!et.lance || et.depart !== depart || et.vise !== vise || et.nb !== paliers || JSON.stringify(et.affichage) !== JSON.stringify(aff)) { await noter({ type: 'parcours', sur: ex.id, depart, vise, paliers, affichage: aff }); await regler(aff); }
     if (V !== moi) return;
     couper();
+    const ap = etat(ex, journalDe(ex.id)), q = choisirTon(ap).q;
+    if (ap.valide) { V.phase = 'gagne'; peindre(); return; } // tempo visé ramené à ce qui est déjà réussi partout
+    if (q !== V.q) chargerTon(q); // d'autres paliers peuvent changer la tonalité à travailler
   }
   const et = etat(V.ex, journalDe(V.ex.id));
   V.tempo = V.genre === 'revision' ? et.vise : et.tons.find((x) => x.q === V.q).tempo; V.bilan = null; montrerFautes();
@@ -212,14 +227,17 @@ async function demarrer() {
 function lancer(t0) {
   const moi = V, ac = audio(), { temps, parMesure } = mesureInfo(V.ex), sTemps = 60 / V.tempo, sNoire = sTemps / temps;
   const depart = t0 + parMesure * sTemps, p = V.ex.partition, dm = p.mesures[p.mesures.length - 1];
-  const longueur = (dm.debut + dm.longueur) / 480 * sNoire, nbTemps = Math.ceil(longueur / sTemps - 0.01);
+  const ms = V.notes.map((n) => ({ ...n, t: n.t * sNoire * 1000 }));
+  const ecoute = new Ecoute(ms, sTemps * 1000, V.ex.libre);
+  // Verdict dès la dernière note jugée. Elle sonne deux temps au plus, puis le décompte suivant enchaîne sans casser la pulsation.
+  const fin = (dm.debut + dm.longueur) / 480 * sNoire, derniere = ms[ms.length - 1].t / 1000, verdict = derniere + ecoute.fenetre / 1000;
+  const nbTemps = Math.ceil(Math.max(verdict + 0.2, Math.min(fin, derniere + 2 * sTemps)) / sTemps - 0.01);
   const j = V.essai = { sons: [], minuteurs: [], debut: Date.now() };
   for (let i = 0; i < parMesure + nbTemps; i++) j.sons.push(clic(t0 + i * sTemps, i % parMesure === 0));
   const h0 = versHorloge(depart), plus = (ms, f) => j.minuteurs.push(setTimeout(() => { if (V === moi && V.essai === j) f(); }, ms));
   j.h0 = h0; V.phase = 'decompte'; V.compte = 1; V.bilan = null; V.clavier.effacer(); montrerFautes(); viser(0); peindre();
   for (let i = 1; i < parMesure; i++) plus(h0 - parMesure * sTemps * 1000 + i * sTemps * 1000 - performance.now(), () => { V.compte = i + 1; if (V.phase === 'decompte') peindre(); });
-  const ms = V.notes.map((n) => ({ ...n, t: n.t * sNoire * 1000 }));
-  j.ecoute = new Ecoute(ms, sTemps * 1000, V.ex.libre);
+  j.ecoute = ecoute;
   midi.surNote = (n, t) => {
     if (V !== moi || V.essai !== j || j.fini) return;
     const r = j.ecoute.jouer(n, t - h0); if (r.type === 'ignoree') return;
@@ -237,35 +255,32 @@ function lancer(t0) {
     };
     pas();
   });
-  const dernier = ms[ms.length - 1].t;
-  const verdict = Math.max(dernier + j.ecoute.fenetre, Math.min(longueur * 1000, dernier + sTemps * 2000));
-  plus(h0 - performance.now() + verdict, () => conclure(j, ms, depart + nbTemps * sTemps, parMesure * sTemps));
+  plus(h0 - performance.now() + verdict * 1000, () => conclure(j, depart + nbTemps * sTemps, sTemps));
 }
-async function conclure(j, ms, finMesure, uneMesure) {
+async function conclure(j, suite, unTemps) {
   j.fini = true; V.secondes = Math.round((Date.now() - j.debut) / 1000);
   if (midi.etat !== 'branche') { V.phase = 'juger'; viser(-1); peindre(); return; }
   const b = j.ecoute.bilan();
   if (!b.jouees && !j.ecoute.enTrop.length) { arreter(); peindre(); V.el.petit.textContent = 'Je n\'ai rien entendu, alors j\'ai arrêté. Vérifie que ton clavier est allumé.'; return; }
   await retenir(b);
-  enchainer(j, finMesure + uneMesure, uneMesure);
+  enchainer(j, suite, unTemps);
 }
 // Relance tout seul : les mains restent sur le clavier. Un peu plus de temps pour lire une nouvelle tonalité.
-const PAUSES = { resultat: 1.2, tempo: 2, ton: 5 };
-function enchainer(j, t, uneMesure) {
+const PAUSES = { resultat: 0.05, ton: 2, palier: 2.5 };
+function enchainer(j, t, unTemps) {
   if (!V || V.essai !== j || !PAUSES[V.phase]) return;
-  while (t < audio().currentTime + PAUSES[V.phase]) t += uneMesure;
-  lancer1(j, t);
+  while (t < audio().currentTime + PAUSES[V.phase]) t += unTemps;
+  j.minuteurs.push(setTimeout(() => { if (V && V.essai === j) { if (V.genre !== 'revision') V.tempo = V.t.tempo; lancer(t); } }, Math.max(0, (t - audio().currentTime - 0.15) * 1000)));
 }
-function lancer1(j, t) { j.minuteurs.push(setTimeout(() => { if (V && V.essai === j) { V.tempo = V.genre === 'revision' ? V.tempo : V.t.tempo; lancer(t); } }, Math.max(0, (t - audio().currentTime - 0.15) * 1000))); }
 async function retenir(b) {
-  const { ex, q, tempo } = V, revue = V.genre === 'revision' || undefined, avant = etat(ex, journalDe(ex.id)).tons.find((x) => x.q === q);
+  const { ex, q, tempo } = V, revue = V.genre === 'revision' || undefined;
   V.bilan = b;
   await noter({ type: 'essai', sur: ex.id, ton: q, tempo, ok: b.ok, s: V.secondes, f: b.manquees.length ? b.manquees.map((n) => V.notes.findIndex((x) => x.id === n.id)) : undefined, d: b.jouees ? Math.round(b.moyenne) : undefined, revue });
   if (!V) return;
-  const et = etat(ex, journalDe(ex.id)), t = et.tons.find((x) => x.q === q);
-  V.phase = revue ? (b.ok ? 'gagne' : 'resultat') : et.valide ? 'gagne' : t.valide ? 'ton' : t.tempo > avant.tempo ? 'tempo' : 'resultat';
+  const et = etat(ex, journalDe(ex.id)), t = choisirTon(et);
+  V.phase = revue ? (b.ok ? 'gagne' : 'resultat') : et.valide ? 'gagne' : t.tempo !== tempo ? 'palier' : t.q !== q ? 'ton' : 'resultat';
   if (V.phase === 'gagne') couper();
-  if (V.phase === 'ton') { V.avant = q; V.bilan = null; chargerTon(choisirTon(et).q); peindre(); return; }
+  if (V.phase === 'ton' || V.phase === 'palier') { V.avant = q; V.bilan = null; chargerTon(t.q); peindre(); return; }
   montrerFautes();
   const f = b.enTrop?.find((x) => x.visee && !x.visee.jouee);
   viser(-1); V.clavier.effacer();
@@ -274,18 +289,19 @@ async function retenir(b) {
 }
 async function juger(ok) {
   const j = V.essai; await retenir({ ok, manquees: [], enTrop: [], jouees: 0, moyenne: 0, decalees: 0 });
-  if (V?.phase === 'resultat') lancer(audio().currentTime + 0.6); else enchainer(j, audio().currentTime, 0.5);
+  if (V?.phase === 'resultat') lancer(audio().currentTime + 0.3); else enchainer(j, audio().currentTime, 0.5);
 }
 function couper() { const j = V?.essai; if (!j) return; j.minuteurs.forEach(clearTimeout); j.sons.forEach((o) => { try { o.stop(); } catch (e) { /* déjà arrêté */ } }); j.fini = true; V.essai = null; }
 function arreter() {
   if (V) { couper(); clearTimeout(V.finEcoute); V.ecoute = null; if (V.phase !== 'repos') { V.phase = 'repos'; V.bilan = null; V.clavier.effacer(); montrerFautes(); viser(0); } }
   midi.surNote = midi.surRelache = null; document.body.classList.remove('en-jeu');
 }
-function ecouter() {
-  if (V.ecoute) { arreter(); peindre(); return; }
-  arreter(); const ac = audio(), t0 = ac.currentTime + 0.15, { temps } = mesureInfo(V.ex), noire = 60 / (V.regle ? V.depart : V.genre === 'revision' ? V.vise : V.t.tempo) / temps, sons = [];
+function ecouter(quoi) {
+  const meme = V.ecoute === quoi; arreter();
+  if (meme) { peindre(); return; }
+  const ac = audio(), t0 = ac.currentTime + 0.15, { temps } = mesureInfo(V.ex), noire = 60 / (quoi === 'tempo' ? V.t.tempo : V[quoi]) / temps, sons = [];
   V.notes.forEach((n) => sons.push(...son(n.pitch, t0 + n.t * noire, Math.max(0.12, n.d * noire * 0.92))));
-  V.ecoute = true; V.essai = { sons, minuteurs: [] }; const moi = V;
+  V.ecoute = quoi; V.essai = { sons, minuteurs: [] }; const moi = V;
   V.finEcoute = setTimeout(() => { if (V === moi) { V.ecoute = null; V.essai = null; peindre(); } }, (Math.max(...V.notes.map((n) => n.t + n.d)) * noire + 0.4) * 1000);
   peindre();
 }

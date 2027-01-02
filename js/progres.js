@@ -3,57 +3,62 @@ import { cycle } from './musique.js';
 
 export const NIVEAUX = ['Nouveau', 'Découvert', 'Propre lentement', 'Au tempo visé', 'Dans les 12 tonalités', 'Dans un vrai morceau'];
 export const SERIE = 3;          // réussites de suite pour valider un tempo
-export const PAS = 4;            // montée automatique, en bpm
+export const PALIERS = 4;        // nombre de tempos par défaut, du départ au tempo visé
 export const MAX_OUVERTS = 4;    // exercices ouverts en même temps
 const JOUR = 86400000;
 const DELAIS = [3, 7, 21, 60, 120]; // jours avant de revoir un exercice validé
 
+// Tempos à franchir, du départ au tempo visé compris, à intervalles égaux.
+export function tempos(depart, vise, n) {
+  if (vise <= depart) return [vise];
+  n = Math.min(Math.max(2, n), vise - depart + 1);
+  return Array.from({ length: n }, (_, i) => Math.round(depart + (vise - depart) * i / (n - 1)));
+}
+
 // evts : événements de cet exercice, du plus ancien au plus récent.
+// Chaque palier se joue dans les 12 tonalités avant de monter le tempo.
 export function etat(ex, evts) {
-  const tons = cycle(ex.armure).map((q, i) => ({ i, q, tempo: ex.depart, serie: 0, meilleur: 0, essais: 0, dernier: 0, valide: false }));
-  let depart = ex.depart, vise = ex.vise, affichage = null, lance = false;
+  const tons = cycle(ex.armure).map((q, i) => ({ i, q, serie: 0, aTempo: 0, meilleur: 0, essais: 0, dernier: 0 }));
+  let depart = ex.depart, vise = ex.vise, nb = PALIERS, affichage = null, lance = false;
   let essais = 0, dernier = 0, place = null, valideLe = 0, revues = 0, derniereRevue = 0, secondes = 0;
+  const verifier = (t) => { if (!valideLe && tons.every((x) => x.meilleur >= vise)) valideLe = t; };
   for (const e of evts) {
     if (e.type === 'place') { place = e.morceau; continue; }
-    if (e.type === 'parcours') { // réglages choisis avant de lancer ; les tonalités validées le restent
-      const repart = !lance || e.depart !== depart;
-      lance = true; depart = e.depart; vise = e.vise; affichage = e.affichage;
-      tons.forEach((t) => { if (t.valide) return; if (repart) { t.tempo = depart; t.serie = 0; } else if (t.tempo > vise) { t.tempo = vise; t.serie = 0; } });
+    if (e.type === 'parcours') { // réglages choisis avant de lancer ; ce qui est déjà réussi compte toujours
+      depart = e.depart; vise = e.vise; affichage = e.affichage;
+      if (e.paliers) { nb = e.paliers; lance = true; verifier(e.t); } // sans paliers : version 1.1, réglages à revoir
       continue;
     }
     const t = tons.find((x) => x.q === e.ton);
-    if (!t) continue;
-    if (e.type === 'tempo') { t.tempo = e.tempo; t.serie = 0; continue; } // ancien réglage par tonalité (version 1.0)
-    if (e.type !== 'essai') continue;
+    if (!t || e.type !== 'essai') continue;
     essais++; dernier = e.t; t.essais++; t.dernier = e.t; secondes += e.s || 0;
-    if (valideLe && e.revue) { if (e.ok) revues++; else revues = 0; derniereRevue = e.t; }
-    if (t.valide || (e.tempo !== t.tempo && e.tempo <= t.meilleur)) continue;
-    if (e.tempo !== t.tempo) { t.tempo = e.tempo; t.serie = 0; }
+    if (valideLe) { if (e.revue) { revues = e.ok ? revues + 1 : 0; derniereRevue = e.t; } continue; }
+    if (e.tempo <= t.meilleur) continue;
+    if (e.tempo !== t.aTempo) { t.aTempo = e.tempo; t.serie = 0; }
     t.serie = e.ok ? t.serie + 1 : 0;
-    if (t.serie >= SERIE) {
-      t.meilleur = Math.max(t.meilleur, e.tempo);
-      if (e.tempo >= vise) t.valide = true;
-      else { t.serie = 0; t.tempo = Math.min(vise, e.tempo + PAS); }
-      if (!valideLe && tons.every((x) => x.valide)) valideLe = e.t;
-    }
+    if (t.serie >= SERIE) { t.meilleur = e.tempo; t.serie = 0; verifier(e.t); }
   }
-  const valide = valideLe > 0;
+  const valide = valideLe > 0, paliers = tempos(depart, vise, nb);
+  for (const t of tons) {
+    t.faits = valide ? paliers.length : paliers.filter((x) => x <= t.meilleur).length;
+    t.valide = t.faits === paliers.length;
+    t.tempo = paliers[Math.min(t.faits, paliers.length - 1)];
+    if (t.aTempo !== t.tempo) t.serie = 0;
+  }
+  const palier = Math.min(...tons.map((t) => t.faits));
   const niveau = valide ? (place ? 5 : 4) : tons[0].valide ? 3 : tons[0].meilleur ? 2 : essais ? 1 : 0;
   const aRevoir = valide ? (derniereRevue || valideLe) + DELAIS[Math.min(revues, DELAIS.length - 1)] * JOUR : 0;
-  return { tons, depart, vise, affichage, lance, essais, dernier, secondes, place, valide, valideLe, niveau, aRevoir, nbValides: tons.filter((x) => x.valide).length };
+  return { tons, depart, vise, nb, paliers, palier, affichage, lance, essais, dernier, secondes, place, valide, valideLe, niveau, aRevoir, nbValides: tons.filter((x) => x.valide).length };
 }
 
 // Avancement d'une tonalité entre 0 et 1, pour la roue.
 export function avance(et, t) {
   if (t.valide) return 1;
-  if (!t.essais) return 0;
-  const total = Math.max(et.vise - et.depart, 1) + PAS;
-  const fait = t.tempo - et.depart + t.serie / SERIE * PAS;
-  return Math.min(0.95, Math.max(0.06, fait / total));
+  return t.essais ? Math.min(0.95, Math.max(0.06, (t.faits + t.serie / SERIE) / et.paliers.length)) : 0;
 }
 
-// Tonalité à travailler : la première pas encore validée, dans l'ordre du cycle. Tout validé : la plus ancienne, en révision.
-export const choisirTon = (et) => et.tons.find((t) => !t.valide) || [...et.tons].sort((a, b) => a.dernier - b.dernier)[0];
+// Tonalité à travailler : la première, dans l'ordre du cycle, qui n'a pas fini le palier en cours. Tout validé : la plus ancienne, en révision.
+export const choisirTon = (et) => (et.valide ? [...et.tons].sort((a, b) => a.dernier - b.dernier)[0] : et.tons.find((t) => t.faits === et.palier));
 
 // --- Standards ---
 export function etapes(mo, bassiste, chanteur) {

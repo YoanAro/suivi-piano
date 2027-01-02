@@ -1,5 +1,5 @@
 // Garde l'application sur l'ordinateur. Changer CACHE à chaque nouvelle version (comme js/version.js).
-const CACHE = 'suivi-piano-1.1';
+const CACHE = 'suivi-piano-1.2';
 const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icone.svg', 'exemples/lick-2-5-1.mscz',
   'polices/barlow-condensed-latin-600-normal.woff2', 'polices/barlow-condensed-latin-900-normal.woff2',
   ...['app', 'amorce', 'clavier', 'dom', 'donnees', 'jeu', 'midi', 'mscz', 'musique', 'partition', 'progres', 'version'].map((f) => `js/${f}.js`),

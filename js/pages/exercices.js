@@ -24,7 +24,7 @@ function liste(el) {
   const ouv = l.filter((x) => x.e.ouvert && !x.et.valide), res = l.filter((x) => !x.e.ouvert && !x.et.valide), val = l.filter((x) => x.et.valide);
   const refaire = () => { el.replaceChildren(); liste(el); };
   const ligne = ({ e, et }) => h('li', {},
-    h('div', { classe: 'nom' }, h('a', { href: '#entrainement/' + e.id }, e.nom), h('span', {}, e.style + ' · ' + (et.valide || et.tons[0].valide ? et.nbValides + ' tonalités sur 12' : NIVEAUX[et.niveau]))),
+    h('div', { classe: 'nom' }, h('a', { href: '#entrainement/' + e.id }, e.nom), h('span', {}, e.style + ' · ' + (!et.valide && et.lance ? 'Palier ' + (et.palier + 1) + ' sur ' + et.paliers.length : NIVEAUX[et.niveau]))),
     carres(et.niveau, 5, 'Niveau ' + et.niveau + ' sur 5 : ' + NIVEAUX[et.niveau]),
     h('div', { classe: 'rangee' },
       !et.valide && (e.ouvert ? bouton('Mettre en réserve', async () => { await enregistrer('exercices', { ...e, ouvert: false }); refaire(); }, 'lien')

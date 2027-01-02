@@ -11,11 +11,11 @@ function roue(ex, et, surTon) {
   const part = (r0, r1, a, b) => `M${pt(r0, a)} L${pt(r1, a)} A${r1} ${r1} 0 0 1 ${pt(r1, b)} L${pt(r0, b)} A${r0} ${r0} 0 0 0 ${pt(r0, a)} Z`;
   et.tons.forEach((t, i) => {
     const m = i * Math.PI / 6, a = m - Math.PI / 12 + 0.018, b = m + Math.PI / 12 - 0.018, v = avance(et, t);
-    const lien = s('g', { role: 'img', 'aria-label': nomTon(t.q, ex.mode) + ' : ' + (t.valide ? 'validé' : t.essais ? t.tempo + ' bpm' : 'pas commencé') });
+    const lien = s('g', { role: 'img', 'aria-label': nomTon(t.q, ex.mode) + ' : ' + (t.valide ? 'validé' : t.meilleur ? t.meilleur + ' bpm réussi' : 'pas encore réussi') });
     lien.append(s('path', { d: part(115, 272, a, b), class: 'fond' }));
     if (v) lien.append(s('path', { d: part(115, 115 + 157 * v, a, b), class: t.valide ? 'valide' : 'encours' }));
     lien.append(s('text', { x: 303 * Math.sin(m), y: -303 * Math.cos(m), 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'ton' }, nomTonCourt(t.q, ex.mode)));
-    if (t.essais && !t.valide) lien.append(s('text', { x: 232 * Math.sin(m), y: -232 * Math.cos(m), 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'bpm' }, t.tempo));
+    if (t.meilleur && !t.valide) lien.append(s('text', { x: 232 * Math.sin(m), y: -232 * Math.cos(m), 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'bpm' }, t.meilleur));
     g.append(lien);
   });
   g.append(s('text', { x: 0, y: -8, 'text-anchor': 'middle', class: 'total' }, et.nbValides + ' / 12'), s('text', { x: 0, y: 34, 'text-anchor': 'middle', class: 'legende' }, 'validées'));
